@@ -56,11 +56,12 @@ def test_custody_exclusions_and_keyword_guard():
 def test_stray_foreign_script_detection():
     from types import SimpleNamespace as NS
 
-    def res(rationale, effect):
-        return NS(rationale=rationale, topics=[NS(axis_effect=effect)])
+    def res(rationale, effect, summary=""):
+        return NS(rationale=rationale, summary=summary, topics=[NS(axis_effect=effect)])
 
     assert label.has_stray_text(res("ok", "protecting parents from不利 rulings"))
     assert label.has_stray_text(res("Расширяет", "ok"))
+    assert label.has_stray_text(res("ok", "ok", "Закон об оружии"))
     assert not label.has_stray_text(res("Señor José's bill — “quotes” and café", "§ 46.05 – fine"))
 
 

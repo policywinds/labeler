@@ -28,7 +28,8 @@ import re
 from policywinds_labeler import prefilter
 from policywinds_labeler.topics import DEFINITIONS, DIRECTION_AXES, DIRECTION_GUIDE, REQUIRES_KEYWORD, TOPICS
 
-PROMPT_VERSION = 10  # v10: immigration enforcement by any level of government (v9 relabeled out federal bills)
+PROMPT_VERSION = 11  # v11: a reader-facing summary field, separate from the tagging rationale
+# v10: immigration enforcement by any level of government (v9 relabeled out federal bills)
 
 
 def system_prompt() -> str:
@@ -91,8 +92,9 @@ def system_prompt() -> str:
         "  When a provision repeals a statute only by citation (e.g. 'Chapter 2273, Government Code' is repealed),",
         "  use what that statute does if you know it reliably, and name it in axis_effect; if you do not know",
         "  what it does, do not infer a direction from the citation alone.",
-        "Judge only from the provided text. Use neutral language in the rationale.",
-        "Write rationale and axis_effect in plain English only: no words or characters from any other language",
+        "Judge only from the provided text. Use neutral language in the rationale and summary.",
+        "rationale explains your tagging to the reviewer. summary is shown to readers as what the bill does.",
+        "Write rationale, summary and axis_effect in plain English only: no words or characters from any other language",
         "  or script.",
         "",
         "quote: copy one short passage (one sentence or clause, under 300 characters) EXACTLY as it appears in",
@@ -234,9 +236,11 @@ MAX_ATTEMPTS = 2  # one retry when the model's own text has stray foreign-script
 
 
 def has_stray_text(result) -> bool:
-    """True if the model-written fields (rationale, axis_effect) contain foreign-script characters. Quotes are
-    not checked: they are copied from the bill and verified against it separately."""
-    parts = [result.rationale or ""] + [h.axis_effect or "" for h in result.topics]
+    """True if the model-written fields (rationale, summary, axis_effect) contain foreign-script characters. Quotes
+    are not checked: they are copied from the bill and verified against it separately."""
+    parts = [result.rationale or "", getattr(result, "summary", "") or ""] + [
+        h.axis_effect or "" for h in result.topics
+    ]
     return any(_stray.search(p) for p in parts)
 
 

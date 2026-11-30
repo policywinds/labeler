@@ -21,7 +21,7 @@ from policywinds_labeler.llm import providers
 from policywinds_labeler.llm.schema import Classification
 from policywinds_labeler.llm.types import LLMRequest, LLMResult, custom_id
 
-GOOD = '{"relevant": true, "topics": [], "rationale": "No topic."}'
+GOOD = '{"relevant": true, "topics": [], "rationale": "No topic.", "summary": "It renames a state park."}'
 
 
 def test_custom_id_is_built_from_integers_only():

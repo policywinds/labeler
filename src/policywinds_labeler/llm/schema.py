@@ -55,3 +55,8 @@ class Classification(BaseModel):
     relevant: bool
     topics: list[TopicHit] = Field(max_length=8)
     rationale: str = Field(max_length=600)
+    summary: str = Field(
+        max_length=600,
+        description="For readers: what the bill does, in two or three plain sentences. Only what the bill does; "
+        "reasoning about topics and tags belongs in rationale.",
+    )  # v11: the site showed rationale, which explains the tagging ("No other listed topic is addressed.")

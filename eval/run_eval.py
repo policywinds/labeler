@@ -30,6 +30,7 @@ Any model change must pass this first.
 
 import argparse
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -42,6 +43,7 @@ from policywinds_labeler.llm.types import LLMRequest
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_PROVIDER, DEFAULT_MODEL = "anthropic", "claude-sonnet-5-5"  # what policywinds.com labels with
+_current = threading.local()  # the bill a worker thread is labeling, for --raw
 
 
 def load() -> tuple[list[dict], dict]:
@@ -50,15 +52,33 @@ def load() -> tuple[list[dict], dict]:
     return labels, bills
 
 
-def label_bill(provider, model: str, sysmsg: str, bill: dict) -> tuple[list[dict], float, float, str]:
+def label_bill(provider, model: str, sysmsg: str, bill: dict) -> tuple[list[dict], float, float, str, str]:
     text = (HERE / bill["text"]["file"]).read_text()
+    _current.name = f"{bill['state']}-{bill['number']}-{bill['year']}"
     t0 = time.monotonic()
     res = provider.run_one(LLMRequest("b0d0v0", sysmsg, user_message(bill, text), Classification), model=model)
     if res.status != "ok":
-        return [], res.cost_usd, time.monotonic() - t0, res.status
+        return [], res.cost_usd, time.monotonic() - t0, res.status, ""
     tops = [h.model_dump(mode="json") for h in res.parsed.topics]
     matched = prefilter.score(f"{bill['title']} {bill.get('description') or ''}")
-    return verify_quotes(keyword_guard(dedupe(tops), matched), text), res.cost_usd, time.monotonic() - t0, "ok"
+    tops = verify_quotes(keyword_guard(dedupe(tops), matched), text)
+    return tops, res.cost_usd, time.monotonic() - t0, "ok", getattr(res.parsed, "summary", None) or res.parsed.rationale
+
+
+def keep_failed_answers(provider, out: Path) -> None:
+    """Anthropic only: the engine never keeps answer text, so wrap its result parser to save the failures here."""
+    out.mkdir(parents=True, exist_ok=True)
+    parse = provider.result
+
+    def result(cid, msg, schema, model, *, batch):
+        res = parse(cid, msg, schema, model, batch=batch)
+        if res.status != "ok":
+            text = "".join(getattr(b, "text", "") or getattr(b, "thinking", "") or "" for b in msg.content)
+            name = f"{_current.name}-{res.status}-{int(time.time())}.txt"
+            (out / name).write_text(f"stop_reason={msg.stop_reason} output_tokens={msg.usage.output_tokens}\n{text}")
+        return res
+
+    provider.result = result
 
 
 def score(lab: dict, tops: list[dict]) -> tuple[bool, bool, list[dict]]:
@@ -81,8 +101,12 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--provider", default=DEFAULT_PROVIDER)
     ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--rationale", action="store_true", help="also print each bill's rationale (the site's AI summary)")
+    ap.add_argument("--raw", type=Path, help="save the raw answer of each failed call (invalid, truncated) here")
     args = ap.parse_args()
     provider, sysmsg = get_provider(args.provider), system_prompt()
+    if args.raw:
+        keep_failed_answers(provider, args.raw)
     labels, bills = load()
     keys = sorted({(lab["state"], lab["number"], lab["year"]) for lab in labels})
     ready = [k for k in keys if (HERE / bills[k]["text"]["file"]).exists()]
@@ -97,7 +121,7 @@ def main() -> None:
             skipped += 1
             print("SKIP", lab["state"], lab["number"], lab["tag"], "no text file: run fetch_texts.py")
             continue
-        tops, _, _, status = answers[key]
+        tops, _, _, status, _ = answers[key]
         hit, real, same = score(lab, tops)
         ok += hit
         real_errors += real
@@ -107,6 +131,9 @@ def main() -> None:
         if not hit:
             for t in tops:
                 print("    ", t["tag"], t["direction"], t["quote_ok"], "|", t["axis_effect"][:220])
+    if args.rationale:
+        for (st, num, _), a in sorted(answers.items()):
+            print(f"RATIONALE {st} {num}: {a[4]}")
     cost = sum(a[1] for a in answers.values())
     secs = [a[2] for a in answers.values()]
     print(
