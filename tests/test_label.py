@@ -129,3 +129,37 @@ def test_quotes_joined_with_an_ellipsis_need_every_piece_in_order():
         "Section 286.311, Florida Statutes, is repealed. ... The agency shall deny reimbursement to providers"
     )
     assert not ok("Section 286.311, Florida Statutes, is repealed. ... covered services")  # piece too short
+
+
+def test_ellipsis_quote_pieces_keep_their_numbers():
+    # norm() drops standalone 1-3 digit numbers (PDF line numbers), so a joined quote's numbers went unchecked:
+    # "(99) Chapter 999" passed against a list that has no item 99 (found 2026-12-26 on TX HB 126 2027)
+    text = (
+        "SECTION 9. The following provisions are repealed: (1) Section 30.022, Civil Practice and Remedies Code; "
+        "(30) Subchapters C, D, E, F, G, and H, Chapter 171, Health and Safety Code; (33) Chapter 245, Health and "
+        "Safety Code; (34) Section 285.202, Health and Safety Code;"
+    )
+
+    def ok(q, t=text):
+        return label.verify_quotes([{"quote": q}], t)[0]["quote_ok"]
+
+    assert ok("The following provisions are repealed: ... (33) Chapter 245, Health and Safety Code;")
+    assert not ok("The following provisions are repealed: ... (99) Chapter 999, Health and Safety Code;")
+    assert not ok("The following provisions are repealed: ... (33) Chapter 246, Health and Safety Code;")
+    fl = "Section 286.311, Florida Statutes, is repealed. Section 4. Section 409.908 is amended. The agency shall pay."
+    assert ok("Section 286.311, Florida Statutes, is repealed. ... Section 409.908 is amended. The agency", fl)
+    assert not ok("Section 286.399, Florida Statutes, is repealed. ... Section 409.908 is amended. The agency", fl)
+    # printed bills put line numbers at line starts, inside a quoted passage: those still pass
+    numbered = ("12 The following provisions are repealed: (33) Chapter\n13 245, Health and Safety Code; and the\n"
+                "14 department shall adopt rules under Section 32.005 of this code.")  # fmt: skip
+    assert ok("The following provisions are repealed: (33) Chapter 245, Health ... the department shall adopt rules "
+              "under Section 32.005 of this code.", numbered)  # fmt: skip
+    # New York splits words across numbered lines ("subdivi-" / "29 sion"); the model quotes them whole
+    ny = ("26 21. Registration. (a) An owner of a weapon defined in section 265.00 of this chapter, possessed before\n"
+          "27 the effective date of this subdivi-\n28 sion, must apply. (b) Each owner shall pay a fee of\n"
+          "29 twenty-five dollars under section 400.00.")  # fmt: skip
+    assert ok("An owner of a weapon defined in section 265.00 of this chapter, possessed before the effective date of "
+              "this subdivision, must apply. ... Each owner shall pay a fee of twenty-five dollars under section "
+              "400.00.", ny)  # fmt: skip
+    assert not ok("An owner of a weapon defined in section 265.01 of this chapter, possessed before the effective date "
+                  "of this subdivision, must apply. ... Each owner shall pay a fee of twenty-five dollars", ny)  # fmt: skip

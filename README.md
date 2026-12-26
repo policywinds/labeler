@@ -84,6 +84,7 @@ The prompt has its own number, `policywinds_labeler.label.PROMPT_VERSION`. Every
 | 0.2.0 | v10 | `eval/results/0.2.0.txt` |
 | 0.3.0 | v10 | same as 0.2.0: only the quote check changed (short citation quotes and quotes joined with "..." can now pass), not the labels |
 | 0.4.0 | v11 | `eval/results/0.4.0.txt`: a new `summary` field, what the bill does for readers, separate from `rationale` (the tagging reasoning) |
+| 0.5.0 | v11 | same as 0.4.0: only the quote check changed (pieces of a quote joined with "..." must match with their numbers), not the labels |
 
 ## Wrong label?
 

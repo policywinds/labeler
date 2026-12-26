@@ -166,22 +166,30 @@ def verify_quotes(topics: list[dict], full_text: str) -> list[dict]:
         t["quote_ok"] = (ok and (any(q.replace(" ", "") in h for h in hays) or flat(_unmark(quote)) in hays[2]
                                  or _list_item_ok(quote, full_text))
                          or ok_exact and any(e in h for h in exact)
-                         or _ellipsis_ok(quote, hays))  # fmt: skip
+                         or _ellipsis_ok(quote, hays, full_text))  # fmt: skip
     return topics
 
 
 _ellipsis = re.compile(r"\s*(?:\.\.\.|…)\s*")
 
 
-def _ellipsis_ok(quote: str, hays: tuple[str, ...]) -> bool:
+def _ellipsis_ok(quote: str, hays: tuple[str, ...], full_text: str) -> bool:
     """A quote that joins passages with "..." passes if every piece is long enough to count on its own and the
-    pieces appear in the text in order."""
+    pieces appear in the text in order. norm() drops standalone 1-3 digit numbers, so a piece with digits must also
+    match with its numbers kept ("(99) Chapter 999" must not pass for "(33) Chapter 245"), against the text without
+    its line-start line numbers (printed bills number every line)."""
     parts = [p for p in _ellipsis.split(quote) if p.strip()]
     if len(parts) < 2:
         return False
     flats = [norm(p).replace(" ", "") for p in parts]
     if any(len(norm(p).split()) < 4 or len(f) < 20 for p, f in zip(parts, flats, strict=True)):
         return False
+    numbered = [p for p in parts if any(ch.isdigit() for ch in p)]
+    if numbered:
+        texts = [t.lower() for t in (full_text, _deleted.sub(" ", full_text), _unmark(full_text))]
+        texts += [_line_hyphen.sub("", t) for t in texts]  # "subdivi-\n29 sion" (New York) read as "subdivision"
+        if not all(any(_numbered_piece(p).search(t) for t in texts) for p in numbered):
+            return False
     for h in hays:
         pos = 0
         for f in flats:
@@ -192,6 +200,17 @@ def _ellipsis_ok(quote: str, hays: tuple[str, ...]) -> bool:
         else:
             return True
     return False
+
+
+_line_hyphen = re.compile(r"-[ \t]*\n\s*(?:\d{1,3}\s+)?")
+
+
+def _numbered_piece(piece: str) -> re.Pattern:
+    """The piece word by word with its numbers exact; a printed line number (1-3 digits) may sit between any two
+    words, as in Florida's and New York's texts ("into: 17 (a) A place")."""
+    gap = r"(?:[^0-9a-z]+\d{1,3}(?![0-9a-z]))*[^0-9a-z]*"
+    words = re.findall(r"[0-9a-z]+", _unmark(piece).lower())
+    return re.compile(r"(?<![0-9a-z])" + gap.join(map(re.escape, words)) + r"(?![0-9a-z])")
 
 
 def _exact(s: str) -> str:
